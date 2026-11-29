@@ -31,7 +31,7 @@
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
     const ui = {
         filter: typeof saved.filter === 'string' ? saved.filter : '',
-        group: ['file', 'workspace', 'flat'].includes(saved.group) ? saved.group : 'file',
+        group: ['file', 'workspace', 'assembly', 'assembly-flat', 'flat'].includes(saved.group) ? saved.group : 'file',
         wrap: saved.wrap === true,
         preview: saved.preview === true,
         stripedRows: saved.stripedRows !== false,
@@ -317,13 +317,15 @@
     /** 按筛选和分组条件建立虚拟列表条目。 */
     function rebuildEntries(resetScroll = false) {
         const query = ui.filter.trim().toLocaleLowerCase();
-        const filtered = snapshot.items.filter((item) => !query || `${item.text}\n${item.file}\n${item.path}\n${item.workspace}\n${item.member}\n${item.type}`.toLocaleLowerCase().includes(query));
+        const filtered = snapshot.items.filter((item) => !query || `${item.text}\n${item.file}\n${item.path}\n${item.workspace}\n${item.member}\n${item.type}\n${item.assemblies?.map((assembly) => assembly.name).join('\n') ?? ''}`.toLocaleLowerCase().includes(query));
         if (ui.sortKey) {
             filtered.sort(compareItems);
         }
         entries = [];
         if (ui.group === 'flat') {
             entries = filtered.map((item) => ({ kind: 'reference', key: item.id, item }));
+        } else if (ui.group === 'assembly' || ui.group === 'assembly-flat') {
+            appendAssemblyGroups(filtered);
         } else {
             const groups = new Map();
             filtered.forEach((item) => {
@@ -353,6 +355,8 @@
         const noun = snapshot.mode === 'text' ? '个匹配行' : '个引用';
         elements.counts.textContent = snapshot.status === 'loading' ? snapshot.message : `${filtered.length} / ${snapshot.items.length} ${noun} · ${visibleFiles} 个文件${snapshot.enriching ? ' · 补充引用信息中…' : ''}`;
         elements['table-scroll'].setAttribute('aria-rowcount', String(entries.length + 1));
+        const groups = entries.filter((entry) => entry.kind === 'group' && !entry.depth);
+        elements.collapse.textContent = groups.length > 0 && groups.every((entry) => ui.collapsed.has(entry.key)) ? '展开' : '折叠';
         elements.empty.hidden = entries.length > 0;
         elements.empty.textContent = snapshot.status === 'loading' ? snapshot.message : (snapshot.message || (query ? '没有符合筛选条件的结果。' : '没有查询结果。'));
         if (resetScroll) {
@@ -361,6 +365,53 @@
         }
         buildOffsets();
         scheduleRender();
+    }
+
+    /** 按稳定的程序集顺序创建可折叠分组及可选的文件子组。 */
+    function appendAssemblyGroups(items) {
+        const groups = new Map();
+        for (const item of items) {
+            const assemblies = item.assemblies?.length ? item.assemblies : [{ id: `unknown:${item.workspace}`, name: '未识别程序集', workspace: item.workspace }];
+            for (const assembly of assemblies) {
+                if (!groups.has(assembly.id)) {
+                    groups.set(assembly.id, { ...assembly, items: [] });
+                }
+                groups.get(assembly.id).items.push(item);
+            }
+        }
+        const multipleWorkspaces = new Set(items.map((item) => item.workspace)).size > 1;
+        const sorted = Array.from(groups.values()).sort((left, right) => collator.compare(left.name, right.name) || collator.compare(left.workspace, right.workspace) || left.id.localeCompare(right.id));
+        for (const group of sorted) {
+            const key = `assembly:${group.id}`;
+            const label = multipleWorkspaces ? `${group.name} · ${group.workspace}` : group.name;
+            entries.push({ kind: 'group', key, label, count: group.items.length, depth: 0 });
+            if (ui.collapsed.has(key)) {
+                continue;
+            }
+            if (ui.group === 'assembly-flat') {
+                for (const item of group.items) {
+                    entries.push({ kind: 'reference', key: item.id, item });
+                }
+                continue;
+            }
+            const files = new Map();
+            for (const item of group.items) {
+                if (!files.has(item.uri)) {
+                    files.set(item.uri, []);
+                }
+                files.get(item.uri).push(item);
+            }
+            for (const fileItems of files.values()) {
+                const first = fileItems[0];
+                const fileKey = `assembly-file:${JSON.stringify([group.id, first.uri])}`;
+                entries.push({ kind: 'group', key: fileKey, label: first.path, count: fileItems.length, depth: 1 });
+                if (!ui.collapsed.has(fileKey)) {
+                    for (const item of fileItems) {
+                        entries.push({ kind: 'reference', key: item.id, item });
+                    }
+                }
+            }
+        }
     }
 
     /** 计算包含已测量换行高度的虚拟条目偏移。 */
@@ -411,6 +462,7 @@
             row.setAttribute('aria-rowindex', String(index + 2));
             if (entry.kind === 'group') {
                 row.className = 'group-row';
+                row.style.paddingLeft = `${7 + (entry.depth || 0) * 18}px`;
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'group-button';
@@ -622,7 +674,7 @@
             resetPreview();
             if (!firstSnapshot && !next.preserveView) {
                 ui.selected = '';
-                ui.collapsed.clear();
+                ui.collapsed = new Set(Array.from(ui.collapsed).filter((key) => key.startsWith('assembly:') || key.startsWith('assembly-file:')));
             }
         }
         const selectionAnchor = previousSelected || refreshView?.selected;
@@ -667,7 +719,7 @@
     });
     elements.group.addEventListener('change', () => { ui.group = elements.group.value; applyPreferences(); rebuildEntries(true); saveState(); });
     elements.collapse.addEventListener('click', () => {
-        const groupKeys = entries.filter((entry) => entry.kind === 'group').map((entry) => entry.key);
+        const groupKeys = entries.filter((entry) => entry.kind === 'group' && !entry.depth).map((entry) => entry.key);
         const allCollapsed = groupKeys.length > 0 && groupKeys.every((key) => ui.collapsed.has(key));
         groupKeys.forEach((key) => allCollapsed ? ui.collapsed.delete(key) : ui.collapsed.add(key));
         elements.collapse.textContent = allCollapsed ? '折叠' : '展开';

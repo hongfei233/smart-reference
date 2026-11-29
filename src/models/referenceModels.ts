@@ -6,6 +6,13 @@ export type ReferenceSearchMode = 'references' | 'text';
 /** 表示引用的读写或声明类别。 */
 export type ReferenceAccess = 'read' | 'write' | 'readWrite' | 'declaration';
 
+/** 保存程序集的稳定标识及显示名称。 */
+export interface ReferenceAssembly {
+    id: string;
+    name: string;
+    workspace: string;
+}
+
 /** 保存引用查询的原始符号位置。 */
 export interface ReferenceTarget {
     uri: vscode.Uri;
@@ -33,6 +40,7 @@ export interface ReferenceItem {
     member: string;
     type: string;
     access?: ReferenceAccess;
+    assemblies?: ReferenceAssembly[];
 }
 
 /** 保存引用跳转所需的文档版本和真实范围。 */

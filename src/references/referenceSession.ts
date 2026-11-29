@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { ReferencePreview, ReferenceRecord, ReferenceSearchMode, ReferenceSnapshot, ReferenceTarget } from '../models/referenceModels';
 import { createRecord, documentFingerprint, documentMatches, enrichAccess, enrichCSharpAccess, enrichRecord, normalizeLocations, runLimited, textFingerprint, trackRange } from './referenceService';
 import { readTextSource, searchTextMatches, TextSearchSummary, TextSource } from './textSearchService';
+import { AssemblyIndex } from './assemblyIndex';
 
 /** 管理引用查询、文档失效和异步结果的生命周期。 */
 export class ReferenceSession implements vscode.Disposable {
@@ -108,8 +109,12 @@ export class ReferenceSession implements vscode.Disposable {
         this.publish();
         const current: () => boolean = (): boolean => !this.disposed && this.snapshot.queryId === queryId;
         try {
+            const assemblies: AssemblyIndex = await AssemblyIndex.load(current);
+            if (!current()) {
+                return;
+            }
             if (mode === 'text') {
-                await this.searchText(target, current);
+                await this.searchText(target, current, assemblies);
                 return;
             }
             const provided: vscode.Location[] | undefined = await vscode.commands.executeCommand<vscode.Location[]>('vscode.executeReferenceProvider', target.uri, target.position);
@@ -138,6 +143,7 @@ export class ReferenceSession implements vscode.Disposable {
                     for (const location of entries) {
                         try {
                             const record: ReferenceRecord = createRecord(document, location, `${key}:${location.range.start.line}:${location.range.start.character}:${location.range.end.line}:${location.range.end.character}`, hash);
+                            record.item.assemblies = assemblies.get(location.uri);
                             this.records.set(record.item.id, record);
                             loaded.push(record);
                         } catch {
@@ -346,7 +352,7 @@ export class ReferenceSession implements vscode.Disposable {
     }
 
     /** 扫描源码文本并逐批发布匹配行而不调用引用和文档符号提供器。 */
-    private async searchText(target: ReferenceTarget, current: () => boolean): Promise<void> {
+    private async searchText(target: ReferenceTarget, current: () => boolean, assemblies: AssemblyIndex): Promise<void> {
         this.snapshot.items = [];
         const cancellation: vscode.CancellationTokenSource = new vscode.CancellationTokenSource();
         this.textCancellation = cancellation;
@@ -357,6 +363,7 @@ export class ReferenceSession implements vscode.Disposable {
                         return;
                     }
                     for (const record of records) {
+                        record.item.assemblies = assemblies.get(record.location.uri);
                         this.records.set(record.item.id, record);
                         this.referencedUris.add(record.item.uri);
                         this.snapshot.items.push(record.item);
@@ -494,7 +501,7 @@ export class ReferenceSession implements vscode.Disposable {
             return;
         }
         const extension: string = this.target.uri.path.match(/\.[^/.]+$/)?.[0] ?? '';
-        if (!saved && !this.containsUri(uri) && (!extension || !uri.path.endsWith(extension))) {
+        if (!saved && !uri.path.endsWith('.csproj') && !this.containsUri(uri) && (!extension || !uri.path.endsWith(extension))) {
             return;
         }
         if (/(?:^|\/)(?:\.git|node_modules|Library|Temp|Logs|obj|bin|out|dist)(?:\/|$)/i.test(uri.path)

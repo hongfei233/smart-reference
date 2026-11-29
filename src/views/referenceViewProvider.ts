@@ -112,7 +112,7 @@ export class ReferenceViewProvider implements vscode.WebviewViewProvider, vscode
 <body>
 <header class="toolbar"><strong id="query-title">智能引用</strong><span id="counts" role="status" aria-live="polite"></span>
 <div class="actions"><select id="search-mode" aria-label="搜索模式"><option value="references">精确引用</option><option value="text">快速文本匹配</option></select><button id="refresh" type="button" title="按当前模式重新查询">重新查询</button><button id="cancel" type="button" hidden>取消</button><button id="clear" type="button">清空</button>
-<select id="group" aria-label="分组方式"><option value="file">按文件分组</option><option value="workspace">按工作区分组</option><option value="flat">平铺列表</option></select>
+<select id="group" aria-label="分组方式"><option value="file">按文件分组</option><option value="workspace">按工作区分组</option><option value="assembly">按程序集分组</option><option value="assembly-flat">按程序集平铺</option><option value="flat">平铺列表</option></select>
 <button id="collapse" type="button">折叠</button><button id="wrap" type="button" aria-pressed="false">换行</button><button id="preview-toggle" type="button" aria-pressed="false">预览</button><button id="stripes-toggle" type="button" aria-pressed="true">隔行底色</button><button id="columns-toggle" type="button" aria-haspopup="dialog" aria-controls="column-menu" aria-expanded="false">显示列</button></div>
 <input id="filter" type="search" aria-label="筛选引用" placeholder="筛选代码、文件、路径或成员…"></header>
 <div id="banner" class="banner" role="status" hidden></div>
